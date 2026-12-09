@@ -58,6 +58,9 @@
     <string name="sessions_load_failed">无法加载会话</string>
     <string name="sessions_empty_title">还没有会话</string>
     <string name="sessions_empty_message">新建一个任务，它就会显示在这里。</string>
+    <string name="sessions_display_options">显示选项</string>
+    <string name="sessions_show_completed">显示已完成会话</string>
+    <string name="sessions_empty_completed_title">当前暂无未完成会话，右上角可启用显示已完成会话</string>
     <string name="session_load_failed">无法加载该会话</string>
     <string name="session_empty_title">还没有消息</string>
     <string name="session_older_history">更早的消息</string>

@@ -5,9 +5,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.codeg.android.R
 import app.codeg.android.core.data.ServerRepository
+import app.codeg.android.core.datastore.SessionListPreferencesStore
 import app.codeg.android.core.datastore.ServerProfile
 import app.codeg.android.core.datastore.TagFilterStore
 import app.codeg.android.core.model.BranchTagSetting
+import app.codeg.android.core.model.ConversationStatus
 import app.codeg.android.core.model.ConversationSummary
 import app.codeg.android.core.model.ConversationTag
 import app.codeg.android.feature.tags.TagFilter
@@ -49,6 +51,7 @@ import javax.inject.Inject
 class SessionListViewModel @Inject constructor(
     private val repository: ServerRepository,
     private val tagFilterStore: TagFilterStore,
+    private val sessionListPreferencesStore: SessionListPreferencesStore,
     @ApplicationContext private val appContext: Context,
 ) : ViewModel() {
 
@@ -65,10 +68,17 @@ class SessionListViewModel @Inject constructor(
      */
     val sections: StateFlow<List<SessionSection>> =
         _ui
-            .map { GroupingInput(it.folders, it.conversations, it.tags, it.branchTag.enabled, it.activeFilter) }
+            .map { GroupingInput(it.folders, it.conversations, it.tags, it.branchTag.enabled, it.activeFilter, it.showCompleted) }
             .distinctUntilChanged()
             .map { input ->
-                buildSessionSections(input.folders, input.conversations, input.tags.associateBy { it.id }, input.branchTagEnabled, input.filter)
+                buildSessionSections(
+                    input.folders,
+                    input.conversations,
+                    input.tags.associateBy { it.id },
+                    input.branchTagEnabled,
+                    input.filter,
+                    showCompleted = input.showCompleted,
+                )
             }
             .flowOn(Dispatchers.Default)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -80,6 +90,7 @@ class SessionListViewModel @Inject constructor(
         val tags: List<ConversationTag>,
         val branchTagEnabled: Boolean,
         val filter: TagFilter,
+        val showCompleted: Boolean,
     )
 
     private var client: CodegClient? = null
@@ -111,7 +122,8 @@ class SessionListViewModel @Inject constructor(
         if (profile.id != profileId) {
             profileId = profile.id
             val saved = runCatching { tagFilterStore.filter(profile.id) }.getOrDefault(TagFilter.NONE)
-            _ui.update { it.copy(tagFilter = saved) }
+            val savedShowCompleted = sessionListPreferencesStore.showCompleted(profile.id)
+            _ui.update { it.copy(tagFilter = saved, showCompleted = savedShowCompleted) }
         }
         val resolved = repository.client(profile)
         client = resolved
@@ -203,6 +215,13 @@ class SessionListViewModel @Inject constructor(
         viewModelScope.launch { runCatching { tagFilterStore.save(id, filter) } }
     }
 
+    /** Toggle the client-side completed filter: instant, no fetch, persisted per profile. */
+    fun setShowCompleted(value: Boolean) {
+        _ui.update { it.copy(showCompleted = value) }
+        val id = profileId ?: return
+        viewModelScope.launch { sessionListPreferencesStore.setShowCompleted(id, value) }
+    }
+
     /** Read the open folders afresh for a move: one closed since the list loaded is no target. */
     fun loadMoveTargets() {
         val active = client ?: return
@@ -265,6 +284,8 @@ data class SessionListUiState(
     val branchTag: BranchTagSetting = BranchTagSetting(),
     /** As saved: it may still name tags since deleted — [activeFilter] is what applies. */
     val tagFilter: TagFilter = TagFilter.NONE,
+    /** Hide `COMPLETED` rows by default; the user can enable them from Display options. */
+    val showCompleted: Boolean = false,
 ) {
     val isBusy: Boolean get() = isLoading || isRefreshing
 
@@ -284,6 +305,22 @@ data class SessionListUiState(
      * the separately-derived [SessionListViewModel.sections] flow.
      */
     val isEmpty: Boolean get() = conversations.isEmpty()
+
+    /** True when hiding completed sessions is the reason some rows aren't visible. */
+    val hasHiddenCompleted: Boolean
+        get() = !showCompleted && conversations.any { it.status == ConversationStatus.COMPLETED }
+
+    /** The raw-list view after both local filters: the completed toggle and tags. */
+    val visibleConversations: List<ConversationSummary>
+        get() {
+            val visible = if (showCompleted) conversations
+            else conversations.filterNot { it.status == ConversationStatus.COMPLETED }
+            return if (activeFilter.isActive) visible.filter(activeFilter::matches) else visible
+        }
+
+    /** All rows were hidden by the completed toggle (takes priority over the tag empty state). */
+    val allHiddenByCompleted: Boolean
+        get() = hasLoaded && hasHiddenCompleted && visibleConversations.isEmpty()
 }
 
 /** One folder and the (non-pinned) conversations shown under its group. */

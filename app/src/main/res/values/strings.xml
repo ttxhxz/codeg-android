@@ -58,6 +58,9 @@
     <string name="sessions_load_failed">Couldn\'t load sessions</string>
     <string name="sessions_empty_title">No sessions yet</string>
     <string name="sessions_empty_message">Start a new task and it\'ll show up here.</string>
+    <string name="sessions_display_options">Display options</string>
+    <string name="sessions_show_completed">Show completed sessions</string>
+    <string name="sessions_empty_completed_title">No unfinished sessions. Enable \"Show completed sessions\" from the options in the top right.</string>
     <string name="session_load_failed">Couldn\'t load this session</string>
     <string name="session_empty_title">No messages yet</string>
     <!-- Head of the transcript when older history is still on the server; it pages

@@ -2,6 +2,7 @@ package app.codeg.android.feature.sessions
 
 import app.codeg.android.core.model.ConversationSummary
 import app.codeg.android.core.model.ConversationTag
+import app.codeg.android.core.model.ConversationStatus
 import app.codeg.android.core.model.FolderDetail
 import app.codeg.android.feature.tags.ConversationTags
 import app.codeg.android.feature.tags.TagFilter
@@ -30,8 +31,11 @@ sealed interface SectionKind {
     /** Pinned conversations across all folders. */
     data object Pinned : SectionKind
 
-    /** One folder's non-pinned conversations. [colorHex] is the folder's server color. */
-    data class Folder(val name: String, val colorHex: String) : SectionKind
+    /**
+     * One folder's non-pinned conversations. [colorHex] is the folder's server color;
+     * [displayLabel] disambiguates same-named folders (defaults to the plain [name]).
+     */
+    data class Folder(val name: String, val colorHex: String, val displayLabel: String = name) : SectionKind
 
     /** Non-pinned conversations whose folder isn't in the folder list (orphans). */
     data object Other : SectionKind
@@ -66,13 +70,20 @@ fun buildSessionSections(
     branchTagEnabled: Boolean = false,
     /** Narrows every section; folders it leaves empty go too (web `matchesTagFilter`). */
     filter: TagFilter = TagFilter.NONE,
+    /** Client-side visibility toggle; only `COMPLETED` is hidden. */
+    showCompleted: Boolean = true,
 ): List<SessionSection> {
     val folderNames = SessionGrouping.folderNames(folders)
+    val labels = buildFolderSectionLabels(folders)
     val out = ArrayList<SessionSection>()
-    val shown = if (filter.isActive) conversations.filter(filter::matches) else conversations
+    // Hide completed before every other grouping/filter step, including Pinned: a pinned
+    // completed session gets no exemption. CANCELLED and unknown statuses are kept.
+    val visible = if (showCompleted) conversations
+    else conversations.filterNot { it.status == ConversationStatus.COMPLETED }
+    val shown = if (filter.isActive) visible.filter(filter::matches) else visible
     fun row(c: ConversationSummary, folderName: String?) =
         SessionRowItem(c, folderName, ConversationTags.resolve(c.tagIds, tagsById), ConversationTags.branchChip(c, branchTagEnabled))
-    buildSections(folders, shown, folderNames, out, ::row)
+    buildSections(folders, shown, folderNames, labels, out, ::row)
     return if (filter.isActive) out.filter { it.count > 0 } else out
 }
 
@@ -80,6 +91,7 @@ private fun buildSections(
     folders: List<FolderDetail>,
     conversations: List<ConversationSummary>,
     folderNames: Map<Int, String>,
+    folderLabels: Map<Int, String>,
     out: ArrayList<SessionSection>,
     row: (ConversationSummary, String?) -> SessionRowItem,
 ) {
@@ -94,9 +106,10 @@ private fun buildSections(
     }
 
     for (group in SessionGrouping.folderGroups(folders, conversations)) {
+        val folder = group.folder
         out += SessionSection(
-            id = "folder-${group.folder.id}",
-            kind = SectionKind.Folder(group.folder.name, group.folder.color),
+            id = "folder-${folder.id}",
+            kind = SectionKind.Folder(folder.name, folder.color, folderLabels[folder.id] ?: folder.name),
             rows = group.conversations.map { row(it, null) },
         )
     }

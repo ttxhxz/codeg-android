@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ButtonDefaults
@@ -110,6 +111,7 @@ fun SessionListScreen(
     // The conversation whose tags are being edited, and whether the tag filter is open.
     var tagging by remember { mutableStateOf<ConversationSummary?>(null) }
     var filtering by remember { mutableStateOf(false) }
+    var optionsOpen by remember { mutableStateOf(false) }
     val filter = ui.activeFilter
     // Off the raw list, not the sections (derived off the main thread, so a frame behind).
     val filteredAway = remember(ui.conversations, filter) { filter.isActive && ui.conversations.none(filter::matches) }
@@ -138,6 +140,13 @@ fun SessionListScreen(
                     )
                 },
                 actions = {
+                    IconButton(onClick = { optionsOpen = true }) {
+                        Icon(
+                            Icons.Rounded.Tune,
+                            contentDescription = stringResource(R.string.sessions_display_options),
+                            tint = colors.textSecondary,
+                        )
+                    }
                     // Only once there are tags to filter by (or a filter still on).
                     if (ui.tags.isNotEmpty() || filter.isActive) {
                         IconButton(onClick = { filtering = true }) {
@@ -197,7 +206,20 @@ fun SessionListScreen(
                     }
                 }
 
-                // Every conversation filtered away: say so, and offer the way back.
+                // A completed-only list with the toggle off: explain it and offer the fix.
+                ui.allHiddenByCompleted -> {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        EmptyState(
+                            icon = Icons.Rounded.Tune,
+                            title = stringResource(R.string.sessions_empty_completed_title),
+                            message = "",
+                            actionLabel = stringResource(R.string.sessions_show_completed),
+                            onAction = { viewModel.setShowCompleted(true) },
+                        )
+                    }
+                }
+
+                // Every conversation filtered away by tags: say so, and offer the way back.
                 ui.hasLoaded && !ui.isEmpty && filteredAway -> {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         EmptyState(
@@ -260,6 +282,13 @@ fun SessionListScreen(
 
     tagging?.let { conv ->
         TagPickerSheet(conversation = conv, onManageTags = onManageTags, onDismiss = { tagging = null })
+    }
+    if (optionsOpen) {
+        SessionDisplayOptionsSheet(
+            showCompleted = ui.showCompleted,
+            onChangeShowCompleted = viewModel::setShowCompleted,
+            onDismiss = { optionsOpen = false },
+        )
     }
     if (filtering) {
         TagFilterSheet(
@@ -378,7 +407,7 @@ private fun sectionStyle(kind: SectionKind): SectionStyle {
         is SectionKind.Folder -> SectionStyle(
             icon = Icons.Rounded.Folder,
             tint = colorFromHex(kind.colorHex) ?: colors.accent,
-            label = kind.name,
+            label = kind.displayLabel,
         )
         SectionKind.Other -> SectionStyle(
             icon = Icons.Rounded.Inbox,
